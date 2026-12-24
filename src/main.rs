@@ -9,6 +9,7 @@ mod keysyms;
 mod layouts;
 mod model;
 mod overlay;
+mod plasma;
 mod profiles;
 mod service;
 mod session;
@@ -132,6 +133,11 @@ fn snap(args: Vec<String>) -> Res {
         if !shell::snap(n) {
             return Err(format!("no active window, or no zone {n}"));
         }
+        println!("snapped to zone {n}");
+        return Ok(());
+    }
+    if plasma::here() {
+        plasma::snap(n.into())?;
         println!("snapped to zone {n}");
         return Ok(());
     }

@@ -2,7 +2,7 @@
 use crate::desk::Desk;
 use crate::settings::Settings;
 use crate::x11::Monitor;
-use crate::{config, hotkeys, layouts, model, profiles, service, shell, tray, ui};
+use crate::{config, hotkeys, layouts, model, plasma, profiles, service, shell, tray, ui};
 use eframe::egui::{self, Align2, Color32, Key, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value as J, json};
 use std::io::{Read, Write};
@@ -28,7 +28,7 @@ fn read_status(desk: &Desk) -> Status {
         stamp: config::stamp(),
         snapping: config::daemon_running(),
         autostart: tray::autostart_on(),
-        problem: if wayland { shell::problem() } else { "" },
+        problem: if wayland { shell::problem() } else { plasma::problem() },
         monitors: desk.monitors(),
     }
 }
@@ -60,7 +60,8 @@ pub enum Ask {
 struct App {
     desk: Desk,
     status: Status,
-    watched: Arc<Mutex<Option<Status>>>,
+    watched: Arc<Mutex<Option<(Instant, Status)>>>, // and when reading it began
+    refreshed: Instant,
     stop: Arc<AtomicBool>,
     raise: Arc<AtomicBool>,
     raise_until: Option<Instant>,
@@ -83,7 +84,7 @@ impl App {
         let status = read_status(&desk);
         let monitor = status.monitors[0].name.clone();
         let a = App {
-            desk, status, watched: Default::default(), stop: Default::default(), raise: Arc::new(true.into()), raise_until: None, quit: Default::default(),
+            desk, status, watched: Default::default(), refreshed: Instant::now(), stop: Default::default(), raise: Arc::new(true.into()), raise_until: None, quit: Default::default(),
             cfg: config::load(), monitor, selected: None, settings: None, dialog: None, toast: None, editor: None,
             results: mpsc::channel(), busy: false, gone: false,
         };
@@ -100,9 +101,10 @@ impl App {
         std::thread::spawn(move || {
             let Ok(desk) = Desk::new() else { return };
             while !stop.load(Ordering::Relaxed) {
+                let began = Instant::now();
                 let now = read_status(&desk);
+                *out.lock().unwrap() = Some((began, now.clone()));
                 if now != last {
-                    *out.lock().unwrap() = Some(now.clone());
                     last = now;
                     ctx.request_repaint();
                 }
@@ -131,6 +133,7 @@ impl App {
             Err(e) => self.say("Your settings could not be read", &e),
         }
         self.status = read_status(&self.desk);
+        self.refreshed = Instant::now();
         self.check_monitor();
     }
 
@@ -536,7 +539,10 @@ impl eframe::App for App {
             self.finish(done);
         }
         let new = self.watched.lock().unwrap().take();
-        if let Some(new) = new.filter(|_| !self.gone) {
+        // One begun before our own change may still show the old state.
+        if new.as_ref().is_some_and(|(began, _)| *began < self.refreshed) {
+            ctx.request_repaint_after(Duration::from_millis(400));
+        } else if let Some((_, new)) = new {
             if new.stamp != self.status.stamp {
                 if let Ok(cfg) = config::try_load() {
                     self.cfg = cfg;
@@ -613,6 +619,9 @@ pub fn launch() -> Result<(), String> {
     if shell::wayland() {
         shell::start();
     } else {
+        if plasma::here() {
+            plasma::pause_hotkeys(false); // left by a crash
+        }
         service::spawn(&["tray"]); // does nothing if it is already there
         if config::load()["settings"]["snapping"] != false {
             service::sync();

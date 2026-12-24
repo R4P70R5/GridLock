@@ -1,6 +1,6 @@
 //! GNOME on Wayland: talk to the extension inside GNOME Shell, which does the
 //! snapping there because Wayland does not let an app see or move other windows.
-use crate::config;
+use crate::{config, plasma};
 use serde_json::Value as J;
 use std::process::Command;
 use std::sync::OnceLock;
@@ -21,12 +21,17 @@ pub fn message(problem: &str) -> &'static str {
         "disabled" => "GNOME extensions are turned off, so windows will not snap. Turn them on in the Extensions app.",
         "old" => "Snapping on Wayland needs GNOME 45 or newer. Log out, choose “GNOME on Xorg” or “Ubuntu on Xorg” with the gear icon, then log in.",
         "new" => "This version of GridLock does not support your version of GNOME yet, so windows will not snap.",
+        "plasma" => "Plasma has not allowed GridLock to see when Shift is held, so windows will not snap. Install GridLock from its .deb package, then log in again.",
         "missing" => "The GNOME extension is not installed, so windows will not snap. Install GridLock from its .deb package.",
-        _ => "Snapping does not work on this Wayland desktop. Log in with an Xorg (X11) session instead.",
+        _ => "On Wayland, snapping needs GNOME 45 or newer, or KDE Plasma 6. Log in with an Xorg (X11) session instead.",
     }
 }
 
+/// Plasma has its own way: see plasma.rs.
 pub fn wayland() -> bool {
+    if plasma::here() {
+        return false;
+    }
     let set = |k| std::env::var(k).unwrap_or_default();
     let kind = set("XDG_SESSION_TYPE");
     kind == "wayland" || (kind != "x11" && !set("WAYLAND_DISPLAY").is_empty())

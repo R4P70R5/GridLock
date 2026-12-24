@@ -245,14 +245,14 @@ impl X11 {
 
     // ---------------------------------------------------------------- hotkeys
     /// Resolve "auto". GNOME (and Cinnamon, built on the same code) keeps Super
-    /// for its overview, so Super+<key> can never reach us there.
+    /// for its overview, and Plasma for its task bar and tiling.
     pub fn hotkey_modifier(&self, setting: &str) -> String {
         if setting != "auto" {
             return setting.into();
         }
         let wm = self.wm_name().to_lowercase();
-        let gnome = ["gnome", "mutter", "muffin"].iter().any(|n| wm.contains(n));
-        if gnome { "ctrl+alt" } else { "super" }.into()
+        let taken = ["gnome", "mutter", "muffin", "kwin"].iter().any(|n| wm.contains(n));
+        if taken { "ctrl+alt" } else { "super" }.into()
     }
 
     /// The key that gives this symbol with the fewest modifiers.

@@ -6,6 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, Write};
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
+use std::time::Duration;
 use std::sync::Mutex;
 
 pub fn home() -> PathBuf {
@@ -151,7 +152,9 @@ pub fn hold_lock(path: PathBuf) -> bool {
     static HELD: Mutex<Vec<File>> = Mutex::new(Vec::new());
     let _ = fs::create_dir_all(dir());
     let Ok(mut f) = OpenOptions::new().create(true).read(true).append(true).open(path) else { return false };
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    // is_locked() elsewhere holds it for a moment.
+    let take = || unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    if !(0..5).any(|i| i > 0 && { std::thread::sleep(Duration::from_millis(10)); false } || take()) {
         return false;
     }
     let _ = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| write!(f, "{}", std::process::id()));

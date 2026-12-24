@@ -5,7 +5,7 @@
 use crate::layouts::{self, Rect, Zone};
 use crate::overlay::Overlay;
 use crate::x11::{Extents, Monitor, Pointer, X11, mod_mask};
-use crate::{config, hotkeys, shell};
+use crate::{config, hotkeys, plasma, shell};
 use serde_json::{Value as J, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -236,18 +236,7 @@ impl Daemon {
             self.selected.clear();
         }
         let s = self.cfg["settings"].clone();
-        if ptr.mask & self.multi == 0 {
-            self.selected = layouts::zones_near(&zones, &s, px, py);
-        } else if let Some(z) = layouts::zone_at(&zones, &s, px, py) {
-            if !self.selected.contains(&z.index) {
-                self.selected.push(z.index);
-            }
-        }
-        let target = layouts::bounding_rect(&zones, &self.selected);
-        let mut lit = self.selected.clone();
-        if let (Some(t), true) = (target, lit.len() > 1) {
-            lit.extend(layouts::covered(&zones, t));
-        }
+        let (lit, target) = layouts::select(&zones, &s, (px, py), ptr.mask & self.multi != 0, &mut self.selected);
         let mut overlays = std::mem::take(&mut self.overlays);
         for o in &mut overlays {
             if o.monitor.name == mon.name {
@@ -292,6 +281,10 @@ extern "C" fn on_signal(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
 }
 
+pub fn stopping() -> bool {
+    STOP.load(Ordering::Relaxed)
+}
+
 /// At login, let the window manager claim its own hotkeys first; which one it is
 /// also decides our defaults.
 fn wait_for_wm(x: &X11) {
@@ -317,6 +310,9 @@ pub fn run() -> Result<(), String> {
     }
     for sig in [libc::SIGTERM, libc::SIGINT] {
         unsafe { libc::signal(sig, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+    if plasma::here() {
+        return plasma::run();
     }
     let x = X11::new()?;
     wait_for_wm(&x);

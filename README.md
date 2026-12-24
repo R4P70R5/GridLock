@@ -7,11 +7,11 @@
 
 ## What it works on
 
-| Desktop | Works? |
-|---|---|
-| X11 (Xorg): XFCE and others | Yes |
-| GNOME 45 to 51 on Wayland | Yes, with the included GNOME extension |
-| KDE, Sway and other desktops on Wayland | No, only their X11 sessions |
+| Desktop | Wayland | X11 (Xorg) |
+|---|---|---|
+| KDE Plasma 6 | Yes | Yes |
+| GNOME | Yes, versions 45 to 51 | Yes |
+| XFCE, Cinnamon and others | No | Yes |
 
 ## Install
 
@@ -37,12 +37,12 @@ Drag a window onto a zone to fit it there, or across several zones to make it bi
 
 ![On two rows of seven zones, two windows are dragged with Shift and Ctrl held to fill several zones at once](docs/snap.gif)
 
-| Action | Most desktops | GNOME and Cinnamon |
+| Action | KDE, GNOME and Cinnamon | Other desktops |
 |---|---|---|
 | Show zones while dragging | Shift | Shift |
 | Fill several zones while dragging | Shift+Ctrl | Shift+Ctrl |
-| Snap the active window to zone 1 to 9 | Super+1…9 | Ctrl+Alt+1…9 |
-| Move the active window to the next zone | Super+arrow | Super+Ctrl+arrow on Wayland, Ctrl+Alt+arrow on X11 |
+| Snap the active window to zone 1 to 9 | Ctrl+Alt+1…9 | Super+1…9 |
+| Move the active window to the next zone | Ctrl+Alt+arrow (GNOME on Wayland: Super+Ctrl+arrow) | Super+arrow |
 | Switch to layout 1 to 9 (choose them in Settings) | Super+Ctrl+Alt+1…9 | Super+Ctrl+Alt+1…9 |
 
 ## Layouts
@@ -111,6 +111,7 @@ Please open an [issue](https://github.com/R4P70R5/GridLock/issues). For a proble
 
 | Version | Changes |
 |---|---|
+| **2.1.0** | Works on KDE Plasma 6 with Wayland |
 | **2.0.3** | First public version |
 
 ## Disclaimer

@@ -222,6 +222,24 @@ pub fn covered(zones: &[Zone], (x, y, w, h): Rect) -> Vec<i64> {
     zones.iter().filter(|z| z.x >= x && z.y >= y && z.x + z.w <= x + w && z.y + z.h <= y + h).map(|z| z.index).collect()
 }
 
+/// Update the chosen zones for the pointer; `add` keeps the earlier ones. Returns
+/// the zones to light up and where the window would go.
+pub fn select(zones: &[Zone], settings: &J, (px, py): (i64, i64), add: bool, chosen: &mut Vec<i64>) -> (Vec<i64>, Option<Rect>) {
+    if !add {
+        *chosen = zones_near(zones, settings, px, py);
+    } else if let Some(z) = zone_at(zones, settings, px, py) {
+        if !chosen.contains(&z.index) {
+            chosen.push(z.index);
+        }
+    }
+    let target = bounding_rect(zones, chosen);
+    let mut lit = chosen.clone();
+    if let (Some(t), true) = (target, lit.len() > 1) {
+        lit.extend(covered(zones, t));
+    }
+    (lit, target)
+}
+
 /// The next zone in that direction from the one nearest (wx, wy).
 pub fn neighbor<'a>(zones: &'a [Zone], wx: f64, wy: f64, direction: &str) -> Option<&'a Zone> {
     let least = |a: f64, b: f64| a.total_cmp(&b);

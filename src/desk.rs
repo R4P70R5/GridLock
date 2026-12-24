@@ -2,18 +2,19 @@
 //! the extension answers instead. Our windows use X11 there too (Xwayland), at
 //! a scale that may differ from GNOME's, so its sizes are converted.
 use crate::layouts::Rect;
-use crate::shell;
+use crate::{plasma, shell};
 use crate::x11::{Monitor, X11};
 use serde_json::Value as J;
 
 pub struct Desk {
     pub x: X11,
-    wayland: bool,
+    wayland: bool, // GNOME
+    plasma: bool,
 }
 
 impl Desk {
     pub fn new() -> Result<Self, String> {
-        Ok(Desk { x: X11::new()?, wayland: shell::wayland() })
+        Ok(Desk { x: X11::new()?, wayland: shell::wayland(), plasma: plasma::here() })
     }
 
     fn pairs(&self) -> Vec<(Monitor, Option<J>)> {
@@ -59,21 +60,39 @@ impl Desk {
                 }
             }
         }
+        if self.plasma {
+            if let Some(r) = plasma::work_area(mon) {
+                return r;
+            }
+        }
         self.x.work_area(mon)
     }
 
     pub fn hotkey_modifier(&self, setting: &str) -> String {
-        if self.wayland && setting == "auto" { shell::GNOME_KEYS.into() } else { self.x.hotkey_modifier(setting) }
+        match setting {
+            "auto" if self.wayland => shell::GNOME_KEYS.into(),
+            "auto" if self.plasma => plasma::KEYS.into(),
+            _ => self.x.hotkey_modifier(setting),
+        }
     }
 
     pub fn combo_is_free(&self, combo: &str) -> bool {
-        if self.wayland { shell::combo_is_free(combo) } else { self.x.combo_is_free(combo) }
+        if self.wayland {
+            shell::combo_is_free(combo)
+        } else if self.plasma {
+            plasma::combo_is_free(combo)
+        } else {
+            self.x.combo_is_free(combo)
+        }
     }
 
     /// Start or stop catching every key press, for choosing a new hotkey.
     pub fn listen(&self, on: bool) {
         if self.wayland {
             shell::pause_hotkeys(on);
+        }
+        if self.plasma {
+            plasma::pause_hotkeys(on);
         }
         if on {
             self.x.key_events(); // drop anything old
