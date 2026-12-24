@@ -18,7 +18,7 @@
 1. Download the `.deb` from [Releases](https://github.com/R4P70R5/GridLock/releases).
 2. In the folder it is in, run:
 
-       sudo apt install ./gridlock_*_amd64.deb
+       sudo apt install ./GridLock_*.deb
 
 3. **On GNOME with Wayland,** log out and back in once.
 
