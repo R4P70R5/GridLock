@@ -1,0 +1,25 @@
+[package]
+name = "gridlock"
+version = "2.0.3"
+edition = "2024"
+description = "Snap windows into custom screen layouts"
+license = "MIT"
+repository = "https://github.com/R4P70R5/GridLock"
+publish = false
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "default_fonts", "clipboard"] }
+x11rb = { version = "0.14", features = ["randr", "shape"] }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ab_glyph = "0.2"
+libc = "0.2"
+serde = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true

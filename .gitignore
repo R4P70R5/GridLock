@@ -1,0 +1,6 @@
+target/
+dist/
+__pycache__/
+# Build and test files, kept only on the developer's computer
+/packaging/
+/tests/
