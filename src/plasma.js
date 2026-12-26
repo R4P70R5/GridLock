@@ -52,11 +52,12 @@ function watch(w) {
     if (!w.normalWindow && !w.dialog)
         return;
     let before = null, back = false; // back: Esc returned it to where it was
+    let last = null, ours = false;   // at the last move, and whether our zones showed then
     w.interactiveMoveResizeStarted.connect(() => {
         if (!w.move)
             return;
         before = rect(w.frameGeometry);
-        back = false;
+        back = ours = false;
         waiting = false;
         ask('start', showing);
         tick.start();
@@ -65,6 +66,8 @@ function watch(w) {
         if (!before)
             return;
         back = false;
+        last = rect(w.frameGeometry);
+        ours = zones;
         moved();
     });
     w.frameGeometryChanged.connect(() => {
@@ -74,7 +77,7 @@ function watch(w) {
     w.interactiveMoveResizeFinished.connect(() => {
         if (!before)
             return;
-        const old = before, canceled = back;
+        const old = before, canceled = back, stay = ours && last;
         before = null;
         newer = false;
         tick.stop();
@@ -83,6 +86,8 @@ function watch(w) {
                 place(w, old); // KWin tiles it even then
             else if (to)
                 place(w, to);
+            else if (stay && w.tile)
+                place(w, stay); // KWin did not notice that Shift was let go
         });
     });
 }

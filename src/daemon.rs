@@ -311,11 +311,11 @@ pub fn run() -> Result<(), String> {
     for sig in [libc::SIGTERM, libc::SIGINT] {
         unsafe { libc::signal(sig, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
     }
+    let x = X11::new()?;
+    wait_for_wm(&x);
     if plasma::here() {
         return plasma::run();
     }
-    let x = X11::new()?;
-    wait_for_wm(&x);
     let mut d = Daemon::new(x, config::load());
     let s = &d.cfg["settings"];
     let every = Duration::from_millis(config::int(s, "snap_poll_ms", 60).clamp(5, 1000) as u64);

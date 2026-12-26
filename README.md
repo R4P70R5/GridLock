@@ -111,6 +111,7 @@ Please open an [issue](https://github.com/R4P70R5/GridLock/issues). For a proble
 
 | Version | Changes |
 |---|---|
+| **2.1.1** | Fixes snapping on KDE Plasma 6 with X11 |
 | **2.1.0** | Works on KDE Plasma 6 with Wayland |
 | **2.0.3** | First public version |
 

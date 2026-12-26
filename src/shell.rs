@@ -29,7 +29,7 @@ pub fn message(problem: &str) -> &'static str {
 
 /// Plasma has its own way: see plasma.rs.
 pub fn wayland() -> bool {
-    if plasma::here() {
+    if plasma::wayland() {
         return false;
     }
     let set = |k| std::env::var(k).unwrap_or_default();

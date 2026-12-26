@@ -1,6 +1,7 @@
-//! KDE Plasma 6 on Wayland. A small script inside KWin reports window drags to
-//! us and moves the windows, because Wayland does not let an app do either. We
-//! choose the zones and draw them with the same X11 windows as elsewhere.
+//! KDE Plasma 6. A small script inside KWin reports window drags to us and moves
+//! the windows: Wayland does not let an app do either, and on X11 KWin's own
+//! Shift tiles would take the window. We choose the zones and draw them with the
+//! same X11 windows as elsewhere.
 use crate::hotkeys::{self, Key};
 use crate::layouts::{self, Rect, Zone};
 use crate::overlay::Overlay;
@@ -32,12 +33,22 @@ give({screens: workspace.screens.map(s => ({name: s.name, all: box(s.geometry),
       window: w && (w.normalWindow || w.dialog) ? {id: String(w.internalId), at: box(w.frameGeometry)} : null,
       pointer: [at.x, at.y]});";
 
-pub fn here() -> bool {
-    let set = |k| std::env::var(k).unwrap_or_default();
+fn set(k: &str) -> String {
+    std::env::var(k).unwrap_or_default()
+}
+
+fn plasma6() -> bool {
+    set("XDG_CURRENT_DESKTOP").split(':').any(|d| d == "KDE") && set("KDE_SESSION_VERSION").parse().unwrap_or(0) >= 6
+}
+
+pub fn wayland() -> bool {
     let kind = set("XDG_SESSION_TYPE");
-    (kind == "wayland" || (kind != "x11" && !set("WAYLAND_DISPLAY").is_empty()))
-        && set("XDG_CURRENT_DESKTOP").split(':').any(|d| d == "KDE")
-        && set("KDE_SESSION_VERSION").parse().unwrap_or(0) >= 6
+    (kind == "wayland" || (kind != "x11" && !set("WAYLAND_DISPLAY").is_empty())) && plasma6()
+}
+
+/// On X11 Plasma can also run with another window manager.
+pub fn here() -> bool {
+    wayland() || (plasma6() && X11::new().is_ok_and(|x| x.wm_name().to_lowercase().contains("kwin")))
 }
 
 // ------------------------------------------------------------------ talking to KWin
@@ -47,6 +58,11 @@ fn call<A: serde::Serialize + DynamicType>(bus: &Connection, to: &str, path: &st
 
 fn scripting<A: serde::Serialize + DynamicType>(bus: &Connection, method: &str, args: &A) -> Option<zbus::Message> {
     call(bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", method, args)
+}
+
+/// Which KWin this is; another one after it restarted.
+fn owner(bus: &Connection) -> Option<String> {
+    call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", &("org.kde.KWin",))?.body().deserialize().ok()
 }
 
 /// Run a script inside KWin under this name. The file must stay until it ran.
@@ -308,7 +324,7 @@ impl Modifiers {
 /// Why windows do not snap, for shell::message().
 pub fn problem() -> &'static str {
     static FINE: AtomicBool = AtomicBool::new(false);
-    if !here() || FINE.load(Ordering::Relaxed) {
+    if !wayland() || FINE.load(Ordering::Relaxed) {
         return "";
     }
     let fine = Modifiers::new().is_some();
@@ -339,7 +355,7 @@ struct Daemon {
     x: X11,
     cfg: J,
     stamp: Option<(std::time::SystemTime, u64)>,
-    modifiers: Modifiers,
+    modifiers: Option<Modifiers>, // on Wayland; X11 tells them itself
     activation: u16,
     multi: u16,
     hotkeys: hotkeys::Keys,
@@ -348,6 +364,8 @@ struct Daemon {
     overlays: Vec<Overlay>,
     pointer: Option<(f64, f64)>, // while a window is dragged
     active: bool,                // zones showing
+    target: Option<Rect>,        // where the window would go
+    let_go: Option<(Instant, Option<Rect>)>, // of the modifier, and the target then
     selected_on: String,
     selected: Vec<i64>,
 }
@@ -448,8 +466,14 @@ impl Daemon {
     /// Show the zones for what is held and pointed at now. Returns the target.
     fn update(&mut self) -> Option<Rect> {
         let (x, y) = self.pointer?;
-        let held = self.modifiers.held();
+        let held = match &mut self.modifiers {
+            Some(m) => m.held(),
+            None => self.x.pointer()?.mask,
+        };
         if held & self.activation != self.activation {
+            if self.active {
+                self.let_go = Some((Instant::now(), self.target));
+            }
             self.hide();
             return None;
         }
@@ -480,6 +504,7 @@ impl Daemon {
                 o.hide(&self.x);
             }
         }
+        self.target = target;
         target
     }
 
@@ -495,6 +520,7 @@ impl Daemon {
         match what["kind"].as_str().unwrap_or("") {
             "start" => {
                 self.pointer = at;
+                self.let_go = None;
                 self.start_drag();
                 // With Shift both would show, ours a moment later.
                 (self.activation == mod_mask("shift").unwrap_or(1)).into()
@@ -506,8 +532,14 @@ impl Daemon {
             }
             kind => {
                 self.pointer = self.pointer.and(at);
-                let target = self.update();
+                let mut target = self.update();
                 let shown = self.active;
+                // KWin can tell us a moment late, when Shift is up again too.
+                if let (false, Some((when, last))) = (shown, self.let_go.take()) {
+                    if when.elapsed() < Duration::from_millis(150) {
+                        target = last;
+                    }
+                }
                 self.hide();
                 self.pointer = None;
                 self.selected_on.clear();
@@ -554,7 +586,8 @@ pub fn run() -> Result<(), String> {
     let end = Instant::now() + Duration::from_secs(20);
     let modifiers = loop {
         match Modifiers::new() {
-            Some(m) => break m,
+            _ if !wayland() => break None,
+            Some(m) => break Some(m),
             None if Instant::now() > end || daemon::stopping() => return Err(shell::message("plasma").into()),
             None => std::thread::sleep(Duration::from_millis(500)),
         }
@@ -563,11 +596,14 @@ pub fn run() -> Result<(), String> {
     listen(bus.clone(), tx);
     let mut d = Daemon {
         bus: bus.clone(), x: X11::new()?, cfg: J::Null, stamp: config::stamp(), modifiers, activation: 0, multi: 0, hotkeys: vec![],
-        screens: vec![], zones: vec![], overlays: vec![], pointer: None, active: false, selected_on: String::new(), selected: vec![],
+        screens: vec![], zones: vec![], overlays: vec![], pointer: None, active: false, target: None, let_go: None, selected_on: String::new(), selected: vec![],
     };
     d.use_config(config::load());
+    let code = PLACE.to_string() + include_str!("plasma.js");
+    let mut kwin = owner(&bus);
     scripting(&bus, "unloadScript", &(SCRIPT,)); // left by a crash
-    let file = load(&bus, SCRIPT, &(PLACE.to_string() + include_str!("plasma.js"))).ok_or("KWin did not accept GridLock's script.")?;
+    let file = load(&bus, SCRIPT, &code).ok_or("KWin did not accept GridLock's script.")?;
+    let mut looked = Instant::now();
     println!("GridLock is snapping windows on Plasma.");
     while !daemon::stopping() {
         // The modifier can be pressed or let go while the mouse rests.
@@ -583,6 +619,15 @@ pub fn run() -> Result<(), String> {
             Err(RecvTimeoutError::Disconnected) => break,
         }
         d.reload();
+        // On X11 KWin can restart by itself, and forgets our script.
+        if looked.elapsed() > Duration::from_secs(2) {
+            looked = Instant::now();
+            let now = owner(&bus);
+            if now.is_some() && now != kwin && eval(LOOK).is_some() && load(&bus, SCRIPT, &code).is_some() {
+                d.drag(&json!({"kind": "cancel"}));
+                kwin = now;
+            }
+        }
         if d.pointer.is_none() && d.x.pointer().is_none() {
             break; // the desktop is gone
         }
